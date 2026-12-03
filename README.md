@@ -106,7 +106,15 @@ Loss mean 1.823, gradient-norm mean 4.52, SARA route weight 0.504 -> 0.366. BSA 
 
 ![Training scalars](figures/train_curves_261_500.png)
 
-![All training curves](figures/curves.png)
+### Full training run (steps 261-1000)
+
+The full run continued past step 500 to step 1000. Five non-finite gradient events triggered a safe halt and rollback (steps 654, 729, 877, 929, 965); fourteen large-gradient events were intercepted by the `gnorm-skip` guard. The final checkpoint is finite and the run completed successfully.
+
+![Full training curves](figures/curves_step1000.png)
+
+Detailed statistics: [`curves_step1000_summary.json`](figures/curves_step1000_summary.json).
+
+![Early training curves](figures/curves.png)
 
 ### Resource profile
 
