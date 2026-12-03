@@ -1,0 +1,49 @@
+# iSARA + BSA 训练配置（文档化配置；当前训练器主入口仍为 CLI，见 tools/launch_train_b2_20261203.py）
+model: 4b5sds
+resolution: [4, 28, 48]
+steps: 500
+
+data:
+  ds1: model/latents_pool_b2_20261203
+  text_emb_dir: model/text_pool_b2_20261203
+  repa_cache_dir: cache/repa_dino_b2_20261204
+  max_sample_passes: 2
+
+training:
+  min_snr_gamma: 5.0
+  text_dropout: 0.2
+  ema_decay: 0.999
+  ema_every: 5
+  grad_clip: 1.0
+  gnorm_skip: 200
+  mem_frac: 0.93
+
+isara:
+  mode: isara              # legacy | isara
+  repa_weight: 0.05
+  repa_warmup: 50
+  repa_decay: 100000
+  trd_weight: 1.0
+  route: sara_lite         # 用 pooled text embedding，非官方 Stage1 aligner
+  route_on: shallow_tap    # enc block 4，Full Attention 浅层
+
+bsa:
+  backend: bsa             # full | bsa | vsa2(vsa2 为近似版)
+  late_layers: 4           # 仅深层 decoder 开稀疏
+  warmup_steps: 1000       # 前 1000 步 Full Attention
+  step_every: 30
+  sparsity_increment: 0.03
+  max_sparsity: 0.95
+  kv_min_ratio: 0.10
+  tau_start: 2.0
+  tau_end: 0.5
+  tau_steps: 2000
+  block_size: 64
+  time_bias: 0.10
+  space_bias: 0.10
+  axis_keep_mult: 1.20
+
+# 短程 A/B 覆盖示例：
+#   PYRAGATE_ATTN_BACKEND=bsa BSA_WARMUP_STEPS=50 BSA_BLOCK_SIZE=64 \
+#   GRAD_BARRIER=1 CKPT_LAST_DEC_OFF=2 GSTEP_PROBE=0 \
+#   python tools/supervise_train_20261203.py --scratch --target 500 --phase bsa_ab --go
