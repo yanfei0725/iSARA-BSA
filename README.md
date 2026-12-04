@@ -122,6 +122,81 @@ Peak allocated VRAM stayed inside 16.53-16.86 GB (mean 16.83 GB) with steady thr
 
 ![Resource profile](figures/vram_resource_261_500.png)
 
+
+## Sparse-attention correctness and adaptive dispatch
+
+This section records a later validation pass over the BSA path. It does not
+change the training recipe above; it documents what was actually measured and
+the guard that now prevents regressions.
+
+### Correctness fixes
+
+Earlier end-to-end comparisons were invalid because the sparse branch was
+never reached. Four independent issues were found and fixed:
+
+| Issue | Effect |
+|---|---|
+| Bias branch returned before sparse dispatch | sparse path never executed |
+| Sparse flag set on temporal layers (T = 4) | no computation to save, and shape errors |
+| Single-step schedule returned keep = 1.0 | sparsity silently disabled |
+| Cross-attention KV length differed from query length | reshape failure |
+
+A fifth issue appeared only at sampling time: an external attention wrapper
+replaced the original entry point and recursively called itself. The wrapper
+now keeps an immutable reference to the true original function and forwards
+`bsa_enabled` / `rope_grid` unchanged.
+
+Bias injection was verified independently: `tools/verify_bsa_bias.py` passes 9/9
+cases, including equal and unequal KV lengths, causal masks and additive bias.
+When sparsity is 1.0 (no pruning) the sparse output matches SDPA exactly.
+
+### Measured single-layer speedup
+
+Benchmarked on a 7900 XT in bf16, median of many repetitions, using the
+production SDPA call (with mask) as baseline:
+
+| Sequence | SDPA | keep 0.55 | keep 0.40 | keep 0.20 | keep 0.10 |
+|---|---:|---:|---:|---:|---:|
+| 336 (spatial) | 1.69 ms | 0.81x | 1.09x | 1.36x | 1.32x |
+| 1344 (global) | 4.90 ms | 1.79x | 1.96x | 3.01x | 3.14x |
+| 2688 | 18.09 ms | 2.72x | 4.15x | 6.65x | 8.88x |
+
+The crossover is around N = 800-1000. Below it, sparse attention is slower;
+above it, the gain grows quickly. This explains why end-to-end measurements
+on a 336-token model showed no speedup even though the single-layer numbers
+looked large.
+
+An important caveat: the paper reports FLOP reduction and quality metrics,
+with training throughput 3.35-3.60 s/step. It does not claim wall-clock
+training acceleration. The single-layer speedups above are a separate result.
+
+### Adaptive gate
+
+`isara/bsa_adaptive.py` provides `AdaptiveBsaGate`. It benchmarks SDPA and
+BSA once per shape and caches the decision; BSA is used only when it is at
+least 10% faster (configurable via `BSA_ADAPT_MIN_GAIN`).
+
+Observed decisions with the default threshold:
+
+| Shape | measured gain | decision |
+|---|---:|---|
+| (4, 24, 336, 96) | 0.69x | SDPA |
+| (1, 12, 336, 128) | 0.15x | SDPA |
+| (1, 24, 1344, 128) | 1.25x | BSA |
+| (1, 24, 2688, 128) | 2.22x | BSA |
+
+The gate is conservative on failure: if benchmarking raises, it falls back
+to SDPA. `report(verbose=True)` prints every decision and measured time.
+
+### Practical guidance
+
+- For a 336-token latent grid, attention is not the bottleneck; optimize the
+  feed-forward and convolution path instead.
+- To benefit from BSA, use a longer sequence (higher resolution or longer
+  clips) so that N >= 1344.
+- Do not quote single-layer speedups as end-to-end acceleration without
+  reporting the sequence length and the fraction of layers covered.
+
 ## Caveats
 
 1. **BSA vs SARA interaction** — compute SARA routing on full-attention shallow layers; apply BSA only to deeper layers so pruning does not hide supervised token pairs.

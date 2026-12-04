@@ -153,7 +153,7 @@ def _run_sdpa_flash(q, k, v, is_causal, softmax_scale):
         q, k, v, dropout_p=0.0, is_causal=is_causal, scale=softmax_scale)
 
 
-# 2026-12-04 BSA 接线后，主干 dispatch_attention 多了 bsa_enabled/rope_grid 两个
+#  BSA 接线后，主干 dispatch_attention 多了 bsa_enabled/rope_grid 两个
 # 关键字。采样端 install_patch() 会把主干的导入时绑定换成下面的 attention，
 # 若签名不兼容会直接 TypeError（step500 五档测评实测）。这里对齐签名；
 # BSA 由环境变量显式门控，未显式请求时保持 FTOE 全注意力快路径不变。
