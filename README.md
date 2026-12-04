@@ -197,6 +197,40 @@ to SDPA. `report(verbose=True)` prints every decision and measured time.
 - Do not quote single-layer speedups as end-to-end acceleration without
   reporting the sequence length and the fraction of layers covered.
 
+
+### Cross-frame alignment and generative-path proxy (exploratory)
+
+Two optional alignment extensions are provided as standalone modules. Both are
+**off by default** and do not change any existing training behavior. They add
+auxiliary regularization only; they do not touch the attention, router, or
+sparse-gating paths.
+
+**CREPA-style cross-frame alignment** (`isara/crepa_proxy.py`). The offline
+DINOv2 cache stores three frames per sample (`[F=3, P, D]`), but the original
+`align_tokens` collapsed all frames to frame 0. This module aligns the student
+hidden state of frame t against teacher features of adjacent frames (t±d),
+following the cross-frame regularization idea of Hwang et al. (arXiv:2506.09229).
+Student frames are interpolated to the teacher token grid before computing a
+token-relation loss with uniform pair weights. No extra I/O is needed because
+the adjacent frames are already in the cache. Teacher features stay detached.
+
+**Generative-path proxy alignment** (`isara/gpa_policy.py`). The alignment
+path becomes a schedulable dimension alongside noise scheduling and BSA gating:
+
+- `ISARA_ALIGN_PATH = forward | generative | both` (default `forward`)
+- `ISARA_PROXY_SIGMA_MAX = 0.3` — generative strength is `1 - clamp(sigma / max, 0, 1)`
+- `ISARA_PROXY_MIX = 0.5` — overlay strength in `both` mode
+- `ISARA_CREPA_WEIGHT = 0` — cross-frame term weight (zero disables it)
+
+`ProxyCache` detaches student proxy features so that alignment gradients do not
+flow back into the proxy branch. This GPA design is specific to this framework;
+it is not a reproduction of any published method.
+
+Verification (`tools/verify_crepa_gpa.py`) passes: frame mapping, finite loss,
+gradient isolation, graceful degradation when only one teacher frame exists,
+sigma-dependent path weights, and detach semantics. A short training run
+confirmed both terms enter the loss with no extra step time.
+
 ## Caveats
 
 1. **BSA vs SARA interaction** — compute SARA routing on full-attention shallow layers; apply BSA only to deeper layers so pruning does not hide supervised token pairs.
