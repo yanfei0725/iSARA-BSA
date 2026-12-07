@@ -11,6 +11,8 @@ Four decoupled pieces:
 
 > SARA-lite and VSA2 are independent lightweight approximations, not official reproductions. See [Caveats](#caveats).
 
+> **Naming note (2026-12-08)**: the CLI flag `--repa-weight` used by the host training pipeline controls this repo's **iSARA semantic alignment weight** (through `crepa_proxy` / TRD + `ISARA_ALIGN_PATH=both`), not the community REPA algorithm. Weight history in the host project: 0.05 → 0.18 → 0.20. This module repo is standalone; the host model version is v3.2.
+
 ## Data flow
 
 ```text
