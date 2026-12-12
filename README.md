@@ -242,6 +242,38 @@ confirmed both terms enter the loss with no extra step time.
 5. **VSA2** — no official code is available; this is a fine-grained block-routing plus sparse-rebasing approximation for A/B only.
 6. **Attention wrapper** — sampling stacks that replace `attn_backend.attention` at runtime must accept `bsa_enabled` and `rope_grid`; `integrations/ftoe_attn.py` shows the compatible wrapper and forwards BSA layers back to the original implementation.
 
+## NextGen integration and TRD cost structure (2026-12-12)
+
+`integrations/isara_native_nextgen.py` is the port of iSARA onto the NextGen
+full-width dual-strand backbone (depth 36 / hidden 2304 / 48 channels, 3.49B
+params). It attaches a tap hook right after the block stack (before `final_norm`)
+that exposes `[B,N,D]`, and reuses the same loss kernels (`isara/combined_loss.py`,
+`isara/sara_router.py`, `isara/irepa_proj.py`).
+
+Two supervision levels are supported:
+
+| level | contents | measured cost (b4a1, real b2) |
+|---|---|---|
+| `full` | iREPA + TRD + CREPA + GPA | — |
+| `lite` | iREPA + TRD | **11.5 ms/step** (0.4% of a 2.7 s step) |
+
+At `lite` the whole iSARA branch is only 11.5 ms of a 2.705 s step — it is **not**
+the bottleneck. The backbone's execution-paradigm optimizations (opbasis fusion,
+SCOB/STR layout splits) are what cut the step from 5.628 s to 2.705 s; those live
+in the model, not in iSARA.
+
+### TRD memory/compute structure (honest note)
+
+`trd_loss` materialises `A_s = SS^T` and `A_t = TT^T` (each `[B,N,N]`) plus the
+weighted difference. The **current production path pools the tap to 256 tokens
+before TRD**, so the real relation matrix is `[B,256,256]` (~262K elements) and is
+cheap. To restore supervision at the native 1344 tokens/frame (N=1344 → 1.8M
+relation elements) without paying O(N²), a **Sampled / Blockwise TRD** is needed
+(local/global/saliency importance sampling or tiled computation with importance
+correction). That is **not implemented yet** and is tracked as future work; the
+code comment in `isara/combined_loss.py` records the exact trigger condition so the
+current 256-token pooling is not mistaken for a 1344×1344 materialisation.
+
 ## References
 
 - iREPA: arXiv:2512.10794
